@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>3Dリズムゲーム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic&display=swap" rel="stylesheet">
+<style>
+  * {
+    margin: 0; padding: 0; box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #05060f;
+    font-family: 'BIZ UDPGothic', sans-serif;
+    overscroll-behavior: none;
+  }
+  #canvasWrap { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* ===== 上部UI ===== */
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 14px 20px;
+    pointer-events: none;
+    z-index: 20;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.8);
+  }
+  #hud.hidden { display: none; }
+  .hudBox { color: #fff; }
+  #scoreLabel { font-size: 15px; opacity: 0.8; letter-spacing: 2px; }
+  #scoreValue { font-size: 30px; font-weight: bold; }
+  #comboWrap { text-align: right; }
+  #comboLabel { font-size: 15px; opacity: 0.8; letter-spacing: 2px; }
+  #comboValue { font-size: 34px; font-weight: bold; color: #ffe066; }
+
+  /* ===== 判定テキスト ===== */
+  #judgeText {
+    position: fixed; top: 38%; left: 50%;
+    transform: translate(-50%, -50%) scale(0.6);
+    font-size: 44px; font-weight: bold;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 25;
+    text-shadow: 0 3px 10px rgba(0,0,0,0.9);
+    transition: none;
+  }
+  #judgeText.show {
+    animation: judgePop 0.45s ease-out forwards;
+  }
+  @keyframes judgePop {
+    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+    25%  { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+    50%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    100% { opacity: 0; transform: translate(-50%, -60%) scale(1.0); }
+  }
+
+  /* ===== レーンタップ領域 ===== */
+  #laneZones {
+    position: fixed; inset: 0;
+    display: flex;
+    z-index: 15;
+    touch-action: none;
+  }
+  .laneZone {
+    flex: 1;
+    height: 100%;
+    min-width: 44px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    position: relative;
+  }
+  .laneZoneBar {
+    width: 100%;
+    height: 90px;
+    margin-bottom: 0;
+    opacity: 0.16;
+    transition: opacity 0.08s ease-out;
+    border-top: 3px solid rgba(255,255,255,0.35);
+  }
+  .laneZone.flash .laneZoneBar { opacity: 0.55; }
+  .laneZone:nth-child(1) .laneZoneBar { background: #ff6b6b; }
+  .laneZone:nth-child(2) .laneZoneBar { background: #4ecdc4; }
+  .laneZone:nth-child(3) .laneZoneBar { background: #5b8def; }
+  .laneDivider {
+    position: absolute; top: 0; bottom: 0; right: 0;
+    width: 1px; background: rgba(255,255,255,0.08);
+  }
+
+  /* ===== オーバーレイ画面共通 ===== */
+  .overlay {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(5,6,15,0.92);
+    z-index: 30;
+    color: #fff;
+    text-align: center;
+    padding: 20px;
+  }
+  .overlay.hidden { display: none; }
+  .titleText {
+    font-size: 34px; font-weight: bold; margin-bottom: 10px;
+    letter-spacing: 4px;
+  }
+  .subText {
+    font-size: 16px; opacity: 0.75; margin-bottom: 34px;
+    line-height: 1.9;
+  }
+  .bigBtn {
+    font-family: 'BIZ UDPGothic', sans-serif;
+    font-size: 22px; font-weight: bold;
+    color: #05060f;
+    background: linear-gradient(135deg, #ffe066, #ff9f6b);
+    border: none;
+    border-radius: 50px;
+    padding: 18px 56px;
+    min-height: 60px;
+    min-width: 200px;
+    box-shadow: 0 6px 0 #c97a3d, 0 10px 20px rgba(0,0,0,0.4);
+    cursor: pointer;
+  }
+  .bigBtn:active {
+    transform: translateY(4px);
+    box-shadow: 0 2px 0 #c97a3d, 0 6px 14px rgba(0,0,0,0.4);
+  }
+  .resultRow {
+    display: flex; gap: 50px; margin-bottom: 40px;
+  }
+  .resultCol { text-align: center; }
+  .resultLabel { font-size: 15px; opacity: 0.7; letter-spacing: 3px; margin-bottom: 6px; }
+  .resultValue { font-size: 46px; font-weight: bold; }
+  .resultValue.score { color: #ffe066; }
+  .resultValue.combo { color: #6bd0ff; }
+  .laneLegend {
+    display: flex; gap: 22px; margin-top: 10px;
+  }
+  .legendItem { display: flex; align-items: center; gap: 8px; font-size: 14px; opacity: 0.85; }
+  .legendDot { width: 16px; height: 16px; border-radius: 50%; }
+</style>
+</head>
+<body>
+
+<div id="canvasWrap"></div>
+
+<div id="hud" class="hidden">
+  <div class="hudBox">
+    <div id="scoreLabel">SCORE</div>
+    <div id="scoreValue">0</div>
+  </div>
+  <div class="hudBox" id="comboWrap">
+    <div id="comboLabel">COMBO</div>
+    <div id="comboValue">0</div>
+  </div>
+</div>
+
+<div id="judgeText"></div>
+
+<div id="laneZones">
+  <div class="laneZone" data-lane="0"><div class="laneDivider"></div><div class="laneZoneBar"></div></div>
+  <div class="laneZone" data-lane="1"><div class="laneDivider"></div><div class="laneZoneBar"></div></div>
+  <div class="laneZone" data-lane="2"><div class="laneZoneBar"></div></div>
+</div>
+
+<!-- スタート画面 -->
+<div id="startScreen" class="overlay">
+  <div class="titleText">3D リズムゲーム</div>
+  <div class="subText">
+    ラインに丸が重なったら、そのレーンの画面下をタップしよう！<br>
+    タイミングは広めに判定されるので、あせらなくて大丈夫です。
+  </div>
+  <button class="bigBtn" id="startBtn">スタート</button>
+  <div class="laneLegend">
+    <div class="legendItem"><div class="legendDot" style="background:#ff6b6b;"></div>左</div>
+    <div class="legendItem"><div class="legendDot" style="background:#4ecdc4;"></div>中</div>
+    <div class="legendItem"><div class="legendDot" style="background:#5b8def;"></div>右</div>
+  </div>
+</div>
+
+<!-- リザルト画面 -->
+<div id="resultScreen" class="overlay hidden">
+  <div class="titleText">リザルト</div>
+  <div class="resultRow">
+    <div class="resultCol">
+      <div class="resultLabel">SCORE</div>
+      <div class="resultValue score" id="resultScore">0</div>
+    </div>
+    <div class="resultCol">
+      <div class="resultLabel">MAX COMBO</div>
+      <div class="resultValue combo" id="resultCombo">0</div>
+    </div>
+  </div>
+  <button class="bigBtn" id="retryBtn">もう一度</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     ダブルタップズーム防止
+  ========================================================= */
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', function (e) {
+    const now = Date.now();
+    if (now - lastTouchEnd <= 350) e.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+
+  /* =========================================================
+     基本設定
+  ========================================================= */
+  const LANE_COUNT = 3;
+  const LANE_X = [-2.6, 0, 2.6];
+  const LANE_COLORS = [0xff6b6b, 0x4ecdc4, 0x5b8def];
+  const LANE_COLORS_CSS = ['#ff6b6b', '#4ecdc4', '#5b8def'];
+
+  const SPAWN_Z = -34;   // ノーツが生まれる場所(奥)
+  const JUDGE_Z = -1.5;  // 判定ライン(手前)
+  const TRAVEL_TIME = 2.0; // 奥から判定ラインまでの所要時間(秒)
+
+  const BPM = 92;
+  const BEAT_SEC = 60 / BPM;
+  const LEAD_IN = 2.5; // スタートから最初のノーツ判定までの余白(秒)
+
+  // 判定猶予(苦手な子向けに広め)
+  const PERFECT_WINDOW = 0.16; // ±160ms
+  const GOOD_WINDOW = 0.38;    // ±380ms
+
+  /* =========================================================
+     譜面データを生成(1曲分・シンプルな繰り返しパターン)
+  ========================================================= */
+  function buildChart() {
+    const chart = [];
+    const totalBeats = 64; // 96BPMで約40秒
+    for (let i = 0; i < totalBeats; i++) {
+      // 4拍に1回は休符にして詰め込みすぎない
+      if (i % 4 === 3) continue;
+      const lane = i % 3;
+      chart.push({ beat: i, lane: lane, hit: false, judged: false });
+    }
+    return chart;
+  }
+
+  /* =========================================================
+     Three.js セットアップ
+  ========================================================= */
+  const canvasWrap = document.getElementById('canvasWrap');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  canvasWrap.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05060f);
+  scene.fog = new THREE.Fog(0x05060f, 14, 34);
+
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 4.4, 6.2);
+  camera.lookAt(0, 0.4, -14);
+
+  scene.add(new THREE.AmbientLight(0x9099ff, 0.55));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(3, 8, 4);
+  scene.add(dirLight);
+
+  // トラック床
+  const trackWidth = 9;
+  const trackLength = 46;
+  const trackGeo = new THREE.PlaneGeometry(trackWidth, trackLength);
+  const trackMat = new THREE.MeshStandardMaterial({ color: 0x11132a, roughness: 0.9 });
+  const track = new THREE.Mesh(trackGeo, trackMat);
+  track.rotation.x = -Math.PI / 2;
+  track.position.set(0, 0, -trackLength / 2 + 4);
+  scene.add(track);
+
+  // レーン境界線
+  const laneLineXs = [-3.9, -1.3, 1.3, 3.9];
+  laneLineXs.forEach(function (x) {
+    const geo = new THREE.PlaneGeometry(0.05, trackLength);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x3a3f6e });
+    const line = new THREE.Mesh(geo, mat);
+    line.rotation.x = -Math.PI / 2;
+    line.position.set(x, 0.01, -trackLength / 2 + 4);
+    scene.add(line);
+  });
+
+  // 判定ライン(全体)
+  const judgeLineGeo = new THREE.PlaneGeometry(trackWidth, 0.18);
+  const judgeLineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+  const judgeLine = new THREE.Mesh(judgeLineGeo, judgeLineMat);
+  judgeLine.rotation.x = -Math.PI / 2;
+  judgeLine.position.set(0, 0.02, JUDGE_Z);
+  scene.add(judgeLine);
+
+  // レーンごとの判定リング(タゲットサークル)
+  const judgeRings = [];
+  for (let i = 0; i < LANE_COUNT; i++) {
+    const ringGeo = new THREE.RingGeometry(0.75, 0.95, 32);
+    const ringMat = new THREE.MeshBasicMaterial({ color: LANE_COLORS[i], transparent: true, opacity: 0.75, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(LANE_X[i], 0.03, JUDGE_Z);
+    scene.add(ring);
+    judgeRings.push(ring);
+  }
+
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  /* =========================================================
+     ノーツオブジェクト管理
+  ========================================================= */
+  const noteGeo = new THREE.SphereGeometry(0.55, 20, 16);
+  const activeNotes = []; // {mesh, data, judgeTime}
+
+  function spawnNoteMesh(laneIndex) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: LANE_COLORS[laneIndex],
+      emissive: LANE_COLORS[laneIndex],
+      emissiveIntensity: 0.55,
+      roughness: 0.35
+    });
+    const mesh = new THREE.Mesh(noteGeo, mat);
+    mesh.position.set(LANE_X[laneIndex], 0.6, SPAWN_Z);
+    scene.add(mesh);
+    return mesh;
+  }
+
+  /* =========================================================
+     オーディオ(合成BGM + 効果音)
+  ========================================================= */
+  let audioCtx = null;
+  let startTime = 0; // audioCtx基準のゲーム開始時刻
+  let t0 = 0;        // 最初のビート(beat=0)の時刻
+
+  function initAudio() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+
+  // シンプルなキック音
+  function playKick(time) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(120, time);
+    osc.frequency.exponentialRampToValueAtTime(40, time + 0.14);
+    gain.gain.setValueAtTime(0.55, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + 0.18);
+  }
+
+  // シンプルなパッドコード(2拍ごと)
+  function playPad(time, freqs) {
+    freqs.forEach(function (f) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, time);
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(0.05, time + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + BEAT_SEC * 1.9);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(time);
+      osc.stop(time + BEAT_SEC * 2);
+    });
+  }
+
+  // タップ成功音(判定に応じて音程を変える)
+  function playHitSound(kind) {
+    const freq = kind === 'perfect' ? 880 : 660;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.16);
+  }
+
+  // ミス音
+  function playMissSound() {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(70, audioCtx.currentTime + 0.18);
+    gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.22);
+  }
+
+  const chordSet = [
+    [261.6, 329.6, 392.0],
+    [220.0, 277.2, 329.6],
+    [246.9, 311.1, 370.0],
+    [196.0, 246.9, 293.7]
+  ];
+
+  function scheduleBGM(chart) {
+    // キック: 全ビートで鳴らす
+    const totalBeats = 64;
+    for (let i = 0; i < totalBeats; i++) {
+      playKick(t0 + i * BEAT_SEC);
+    }
+    // パッド: 2拍ごとにコード
+    for (let i = 0; i < totalBeats; i += 2) {
+      const chord = chordSet[(i / 2) % chordSet.length];
+      playPad(t0 + i * BEAT_SEC, chord);
+    }
+  }
+
+  /* =========================================================
+     ゲーム状態
+  ========================================================= */
+  let chart = [];
+  let score = 0;
+  let combo = 0;
+  let maxCombo = 0;
+  let gameState = 'idle'; // idle | playing | result
+  let spawnCursor = 0; // chart内で次にスポーンすべきインデックス
+  let endTime = 0;
+
+  const scoreValueEl = document.getElementById('scoreValue');
+  const comboValueEl = document.getElementById('comboValue');
+  const hudEl = document.getElementById('hud');
+  const judgeTextEl = document.getElementById('judgeText');
+  const startScreenEl = document.getElementById('startScreen');
+  const resultScreenEl = document.getElementById('resultScreen');
+  const resultScoreEl = document.getElementById('resultScore');
+  const resultComboEl = document.getElementById('resultCombo');
+  const laneZoneEls = Array.prototype.slice.call(document.querySelectorAll('.laneZone'));
+
+  function updateHUD() {
+    scoreValueEl.textContent = String(score);
+    comboValueEl.textContent = String(combo);
+  }
+
+  function showJudgeText(kind) {
+    let text = '', color = '#fff';
+    if (kind === 'perfect') { text = 'PERFECT'; color = '#ffe066'; }
+    else if (kind === 'good') { text = 'GOOD'; color = '#6bd0ff'; }
+    else { text = 'MISS'; color = '#ff6b6b'; }
+    judgeTextEl.textContent = text;
+    judgeTextEl.style.color = color;
+    judgeTextEl.classList.remove('show');
+    // reflow で再生させる
+    void judgeTextEl.offsetWidth;
+    judgeTextEl.classList.add('show');
+  }
+
+  function flashLane(laneIndex) {
+    const el = laneZoneEls[laneIndex];
+    el.classList.add('flash');
+    setTimeout(function () { el.classList.remove('flash'); }, 130);
+  }
+
+  function pulseRing(laneIndex, success) {
+    const ring = judgeRings[laneIndex];
+    ring.scale.set(1.6, 1.6, 1.6);
+    ring.material.opacity = 1;
+    setTimeout(function () {
+      // 元に戻すのはループ内で徐々に行う(下記 tick 内で処理)
+    }, 0);
+    ring.userData.pulseUntil = performance.now() + 220;
+  }
+
+  function resetRingScale(ring) {
+    ring.scale.set(1, 1, 1);
+    ring.material.opacity = 0.75;
+  }
+
+  function judgeNote(noteObj, kind) {
+    noteObj.data.judged = true;
+    if (kind === 'perfect') { score += 100; combo += 1; playHitSound('perfect'); }
+    else if (kind === 'good') { score += 50; combo += 1; playHitSound('good'); }
+    else { combo = 0; playMissSound(); }
+    if (combo > maxCombo) maxCombo = combo;
+    updateHUD();
+    showJudgeText(kind);
+    if (kind !== 'miss') {
+      flashLane(noteObj.data.lane);
+      pulseRing(noteObj.data.lane, true);
+    }
+    // ノーツを消す
+    scene.remove(noteObj.mesh);
+    noteObj.dead = true;
+  }
+
+  function handleTap(laneIndex) {
+    if (gameState !== 'playing') return;
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+
+    // このレーンで、判定ライン付近にある未判定ノーツを探す(最も近いもの)
+    let best = null;
+    let bestDiff = Infinity;
+    for (let i = 0; i < activeNotes.length; i++) {
+      const n = activeNotes[i];
+      if (n.dead || n.data.judged) continue;
+      if (n.data.lane !== laneIndex) continue;
+      const diff = Math.abs(now - n.judgeTime);
+      if (diff <= GOOD_WINDOW && diff < bestDiff) {
+        best = n; bestDiff = diff;
+      }
+    }
+    if (best) {
+      const kind = bestDiff <= PERFECT_WINDOW ? 'perfect' : 'good';
+      judgeNote(best, kind);
+    }
+    // 何もない場所をタップしても何も起きない(コンボは減らさない = 優しい仕様)
+  }
+
+  laneZoneEls.forEach(function (el) {
+    const laneIndex = parseInt(el.getAttribute('data-lane'), 10);
+    el.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      handleTap(laneIndex);
+    }, { passive: false });
+  });
+
+  /* =========================================================
+     ゲーム開始/終了
+  ========================================================= */
+  function startGame() {
+    if (!audioCtx) initAudio();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    // 既存ノーツ掃除
+    activeNotes.forEach(function (n) { scene.remove(n.mesh); });
+    activeNotes.length = 0;
+
+    chart = buildChart();
+    score = 0; combo = 0; maxCombo = 0;
+    spawnCursor = 0;
+    updateHUD();
+
+    startTime = audioCtx.currentTime;
+    t0 = startTime + LEAD_IN;
+    chart.forEach(function (n) { n.judgeTime = t0 + n.beat * BEAT_SEC; });
+
+    const lastBeat = chart.length ? chart[chart.length - 1].beat : 0;
+    endTime = t0 + lastBeat * BEAT_SEC + TRAVEL_TIME + 1.2;
+
+    scheduleBGM(chart);
+
+    gameState = 'playing';
+    startScreenEl.classList.add('hidden');
+    resultScreenEl.classList.add('hidden');
+    hudEl.classList.remove('hidden');
+  }
+
+  function endGame() {
+    gameState = 'result';
+    hudEl.classList.add('hidden');
+    resultScoreEl.textContent = String(score);
+    resultComboEl.textContent = String(maxCombo);
+    resultScreenEl.classList.remove('hidden');
+  }
+
+  document.getElementById('startBtn').addEventListener('click', function () {
+    startGame();
+  });
+  document.getElementById('retryBtn').addEventListener('click', function () {
+    startGame();
+  });
+
+  /* =========================================================
+     メインループ
+  ========================================================= */
+  let lastFrameTime = performance.now();
+  const MAX_DT = 1 / 30; // 120Hz iPad対策でクランプ
+
+  function tick() {
+    requestAnimationFrame(tick);
+    const now = performance.now();
+    let dt = (now - lastFrameTime) / 1000;
+    if (dt > MAX_DT) dt = MAX_DT;
+    lastFrameTime = now;
+
+    // 判定リングの演出を徐々に戻す
+    judgeRings.forEach(function (ring) {
+      if (ring.userData.pulseUntil && now < ring.userData.pulseUntil) {
+        // 拡大状態を維持しつつ少しずつ戻す
+        ring.scale.lerp(new THREE.Vector3(1, 1, 1), 0.25);
+      } else {
+        resetRingScale(ring);
+        ring.userData.pulseUntil = 0;
+      }
+      ring.rotation.z += dt * 0.6;
+    });
+
+    if (gameState === 'playing' && audioCtx) {
+      const audioNow = audioCtx.currentTime;
+
+      // 必要なノーツをスポーン(判定時刻の TRAVEL_TIME 秒前にスポーン)
+      while (spawnCursor < chart.length && chart[spawnCursor].judgeTime - TRAVEL_TIME <= audioNow) {
+        const noteData = chart[spawnCursor];
+        const mesh = spawnNoteMesh(noteData.lane);
+        activeNotes.push({ mesh: mesh, data: noteData, judgeTime: noteData.judgeTime, dead: false });
+        spawnCursor++;
+      }
+
+      // ノーツの位置更新 & 自動ミス判定
+      for (let i = activeNotes.length - 1; i >= 0; i--) {
+        const n = activeNotes[i];
+        if (n.dead) { activeNotes.splice(i, 1); continue; }
+
+        const progress = 1 - (n.judgeTime - audioNow) / TRAVEL_TIME;
+        const z = SPAWN_Z + progress * (JUDGE_Z - SPAWN_Z);
+        n.mesh.position.z = z;
+        n.mesh.rotation.y += dt * 2.2;
+        n.mesh.rotation.x += dt * 1.4;
+
+        // 判定ラインを大きく過ぎたら自動ミス
+        if (!n.data.judged && audioNow - n.judgeTime > GOOD_WINDOW) {
+          judgeNote(n, 'miss');
+        }
+
+        // 画面奥に消えたメッシュを片付け
+        if (z > JUDGE_Z + 2.5) {
+          scene.remove(n.mesh);
+          activeNotes.splice(i, 1);
+        }
+      }
+
+      if (audioNow >= endTime) {
+        endGame();
+      }
+    }
+
+    renderer.render(scene, camera);
+  }
+  tick();
+
+})();
+</script>
+</body>
+</html>
